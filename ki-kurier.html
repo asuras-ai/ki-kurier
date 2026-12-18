@@ -29,22 +29,27 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 #share:hover{color:white}
 #copy{display:block;width:100%;height:92px;font:14px "Segoe UI",sans-serif}
 #time{font-size:42px;font-weight:800;letter-spacing:-.04em}
-#hud,#map,#info,#pad,#flash{position:fixed;pointer-events:none}
-#hud,#info,#map{background:#061f3bed;border-radius:16px;border:1px solid #ffffff42;box-shadow:0 4px 16px #10233738}
-#hud{left:18px;top:18px;display:flex;align-items:center;gap:14px;padding:14px 18px;max-width:calc(100vw - 36px)}
+#drive{--edge:18px;--instruments-bottom:max(var(--edge),env(safe-area-inset-bottom))}
+#hud,#map,#timing,#info,#pad,#flash{position:fixed;pointer-events:none}
+#hud,#timing,#info{paint-order:stroke fill;-webkit-text-stroke:2px #061429;text-shadow:0 2px 4px #061429}
+#hud{left:var(--edge);top:var(--edge);display:flex;align-items:center;gap:12px;max-width:calc(34vw - var(--edge) - 6px)}
 #nav{flex:none;text-align:center;font-size:13px;font-weight:700;color:var(--lime);width:48px}
-#dir{display:block;width:32px;margin:auto}
+#dir{display:block;width:32px;margin:auto;filter:drop-shadow(0 2px 2px #061429)}
 #task{font-size:clamp(16px,1.5vw,21px);line-height:1.2;font-weight:700}
-#info{left:18px;bottom:18px;display:flex;align-items:center;gap:18px;padding:10px 16px;border-left:3px solid var(--lime);font-variant-numeric:tabular-nums;font-weight:700;line-height:1.1;white-space:nowrap}
-#info small{display:block;font-size:11px;color:var(--muted);font-weight:600}
-#info .unit{display:inline}
-#speed{display:inline-block;min-width:3ch;text-align:right;font-size:clamp(38px,4vw,56px);font-weight:900;font-style:italic;letter-spacing:-.04em;color:var(--lime)}
-#info .gear{padding:5px 8px;border:1px solid #ffffff42;border-radius:8px;text-align:center}
-#gear,#clock{font-size:22px}
-#info .lap{border-inline-start:1px solid #ffffff42;padding-inline-start:14px}
-#bar{height:6px;background:#fff4;border-radius:5px;margin-top:8px}
+#timing,#info{right:var(--edge);font-variant-numeric:tabular-nums;font-weight:750;line-height:1.05;white-space:nowrap;text-align:right}
+#timing{top:var(--edge);display:grid;gap:8px}
+#info{bottom:var(--instruments-bottom);display:grid;grid-template-columns:auto auto;gap:5px 12px;align-items:end}
+#timing small,#info small{display:block;font-size:12px;color:#e7f1fb;font-weight:700}
+#info .unit{display:inline-block;margin-inline-start:3px}
+.instrument{font-weight:900;font-style:italic;letter-spacing:-.035em;-webkit-text-stroke-width:3px}
+#speed{font-size:clamp(46px,5vw,78px);color:var(--lime)}
+#clock{font-size:clamp(30px,3vw,48px)}
+#best{font-size:clamp(20px,2vw,28px);color:var(--lime)}
+#gear{font-size:clamp(26px,3vw,39px)}
+#info .gear{text-align:center;border-inline-start:2px solid var(--lime);padding-inline-start:9px}
+#bar{height:6px;background:#061429cc;border-radius:5px;margin-top:6px}
 #fill{height:100%;width:0;background:var(--lime);border-radius:5px}
-#map{right:18px;bottom:18px;width:clamp(130px,19vw,190px);border:4px solid #061f3bee}
+#map{left:var(--edge);bottom:var(--instruments-bottom);width:clamp(130px,19vw,190px);border:3px solid #061f3bee;border-radius:12px}
 #flash{inset:0;box-shadow:inset 0 0 90px 28px #f53f18;opacity:0;transition:opacity .3s}
 #pad,.touch{display:none}
 @media (max-width:760px) and (orientation:portrait){
@@ -63,21 +68,26 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 }
 @media (pointer:coarse),(max-width:760px){
  .desktop{display:none}.touch{display:inline}
- #hud{left:8px;top:8px;padding:9px;gap:8px;max-width:calc(100vw - 122px);border-radius:12px}
+ #drive{--edge:10px;--pad-height:62px;--pad-bottom:max(10px,env(safe-area-inset-bottom));--instruments-bottom:calc(var(--pad-bottom) + var(--pad-height) + 8px)}
+ #hud{gap:5px;max-width:46vw}
  #dir{width:24px}#nav{width:38px;font-size:11px}#task{font-size:14px}#leg{font-size:9px}
- #map{right:8px;top:8px;bottom:auto;width:100px}
- #info{left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:6px 8px;font-size:13px;gap:8px}
- #speed{font-size:30px}#gear,#clock{font-size:18px}
- #info .gear{padding:3px 5px}#info .lap{padding-inline-start:8px}
- #pad{display:flex;justify-content:space-between;left:10px;right:10px;bottom:max(12px,env(safe-area-inset-bottom));touch-action:none;user-select:none}
+ #map{width:100px}
+ #info{font-size:13px}
+ #speed{font-size:42px}#gear{font-size:26px}#clock{font-size:28px}#best{font-size:20px}
+ #timing small,#info small{font-size:11px}
+ #pad{display:flex;justify-content:space-between;left:var(--edge);right:var(--edge);bottom:var(--pad-bottom);touch-action:none;user-select:none}
  #pad div{display:flex;gap:5px}
- #pad button{pointer-events:auto;touch-action:none;background:#061f3bd9;border:1px solid #fff8;width:clamp(46px,16vw,70px);height:62px;font-size:25px;user-select:none;-webkit-touch-callout:none}
+ #pad button{pointer-events:auto;touch-action:none;background:#061f3bd9;border:1px solid #fff8;width:clamp(44px,calc((100vw - 44px)/5),70px);height:var(--pad-height);font-size:25px;user-select:none;-webkit-touch-callout:none}
  #pad button.down{background:var(--lime);color:var(--navy)}
  #pad [data-key=Space]{font-size:12px}
 }
-@media (max-height:760px) and (max-width:760px),(max-height:760px) and (pointer:coarse){
- #info{top:114px;bottom:auto;transform:none;left:8px;display:grid;grid-template-columns:auto auto;gap:4px 8px;border-radius:10px}
- #info .lap{grid-column:span 2;border-inline-start:0;border-top:1px solid #ffffff42;padding:4px 0 0}
+@media (max-height:270px){
+ #drive{--edge:8px;--pad-height:44px;--pad-bottom:max(6px,env(safe-area-inset-bottom))}
+ #task{font-size:13px}#leg{margin-bottom:2px}
+ #map{width:clamp(44px,30vh,72px)}
+ #timing,#info{gap:4px 8px}
+ #speed{font-size:34px}#gear{font-size:22px}#clock{font-size:24px}#best{font-size:17px}
+ #timing small{display:inline-block;margin-inline-end:5px}
 }
 @media (max-width:760px) and (max-height:710px) and (orientation:portrait){
  #ov{background:linear-gradient(0deg,#051c37 40%,#092a51f5 60%,transparent 76%)}
@@ -154,11 +164,14 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
   <div><div id="leg"></div><div id="task" role="status"></div><div id="bar" hidden><div id="fill"></div></div></div>
  </div>
  <div id="info">
-  <div><span id="speed"></span> <small class="unit">km/h</small></div>
-  <div class="gear"><small>Gang</small><span id="gear"></span></div>
-  <div class="lap"><small>Fahrzeit</small><span id="clock" title="Minuten:Sekunden,Millisekunden"></span></div>
+  <div><span id="speed" class="instrument"></span><small class="unit">km/h</small></div>
+  <div class="gear"><small>Gang</small><span id="gear" class="instrument"></span></div>
   <div><small>Strafzeit</small><span id="penalty"></span></div>
   <div><small>Pylonen</small><span id="hits"></span></div>
+ </div>
+ <div id="timing">
+  <div><small>Fahrzeit</small><span id="clock" class="instrument" title="Minuten:Sekunden,Millisekunden"></span></div>
+  <div><small>Lokale Bestzeit inkl. Strafen</small><span id="best" class="instrument"></span></div>
  </div>
  <canvas id="map" width="170" height="170" aria-label="Stadtplan mit Zielpunkt"></canvas>
  <div id="pad">
@@ -4238,6 +4251,7 @@ function drive(back){
  phase=back?1:0;state='play';clearInput();snap=true;
  pkg.visible=true;pkg.material=back?reportCargo:imageCargo;
  $('workflow').hidden=true;$('drive').hidden=false;
+ $('best').textContent=best?lapTime(best):'—';
  cam.clearViewOffset();clock.getDelta();hud()
 }
 function scanPhotos(){
@@ -4310,12 +4324,21 @@ for(const button of document.querySelectorAll('#pad button')){
  button.oncontextmenu=e=>e.preventDefault()
 }
 function hit(){dmg++;cool=.8;$('flash').style.opacity=.45;setTimeout(()=>$('flash').style.opacity=0,120)}
+const classicVehicle=Object.freeze({
+ forwardAcceleration:16,reverseAcceleration:12,directionChangeDeceleration:30,
+ coastDeceleration:5,brakeDeceleration:40,maxForwardSpeed:30,maxReverseSpeed:10,
+ maxSteer:.6,steeringSpeedScale:14,steeringResponse:8,wheelbase:2.7
+});
 function update(dt){
  t+=dt;cool-=dt;
  const up=K('ArrowUp')||K('KeyW'),dn=K('ArrowDown')||K('KeyS'),turn=(K('ArrowLeft')||K('KeyA')?1:0)-(K('ArrowRight')||K('KeyD')?1:0);
- if(up)v+=(v<0?30:16)*dt;else if(dn)v-=(v>0?30:12)*dt;else v-=Math.sign(v)*Math.min(Math.abs(v),5*dt);
- if(K('Space'))v-=Math.sign(v)*Math.min(Math.abs(v),40*dt);
- v=clamp(v,-10,30);steer+=(turn*.6/(1+Math.abs(v)/14)-steer)*Math.min(1,dt*8);heading+=v*Math.tan(steer)/2.7*dt;
+ if(up)v+=(v<0?classicVehicle.directionChangeDeceleration:classicVehicle.forwardAcceleration)*dt;
+ else if(dn)v-=(v>0?classicVehicle.directionChangeDeceleration:classicVehicle.reverseAcceleration)*dt;
+ else v-=Math.sign(v)*Math.min(Math.abs(v),classicVehicle.coastDeceleration*dt);
+ if(K('Space'))v-=Math.sign(v)*Math.min(Math.abs(v),classicVehicle.brakeDeceleration*dt);
+ v=clamp(v,-classicVehicle.maxReverseSpeed,classicVehicle.maxForwardSpeed);
+ steer+=(turn*classicVehicle.maxSteer/(1+Math.abs(v)/classicVehicle.steeringSpeedScale)-steer)*Math.min(1,dt*classicVehicle.steeringResponse);
+ heading+=v*Math.tan(steer)/classicVehicle.wheelbase*dt;
  const fx=Math.sin(heading),fz=Math.cos(heading),p=car.position;p.x+=fx*v*dt;p.z+=fz*v*dt;
  for(const o of[1.2,-1.2])for(const s of solids){const px=p.x+fx*o,pz=p.z+fz*o,r=1.15+s.r;let nx=px-clamp(px,s.x0,s.x1),nz=pz-clamp(pz,s.z0,s.z1),d=Math.hypot(nx,nz);
   if(d>=r)continue;if(d<1e-6){nx=-fx*Math.sign(o);nz=-fz*Math.sign(o);d=0}else{nx/=d;nz/=d}

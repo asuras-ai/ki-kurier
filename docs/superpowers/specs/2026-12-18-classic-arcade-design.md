@@ -1,6 +1,8 @@
 # Classic visuals, arcade HUD and measured optimisation
 
-**Status:** Approved by the user on 2026-12-18; not implemented.
+**Status:** Approved by the user on 2026-12-18. Baseline, HUD A and Classic
+tuning extraction implemented on `classic-arcade`; measured optimization and
+representative target-laptop validation remain pending.
 **Visual and handling reference:** `38e07afd169f72be8e8cd631af6c4ad85bd57f0e`.
 
 ## Intent

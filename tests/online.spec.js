@@ -262,19 +262,25 @@ test.describe('hosted short touch layout', () => {
       parent.postMessage({type:'ki-kurier:finished',runId:'previous',drivingMs:10000,collisions:1},location.origin);
     });
     await expect(page.locator('#save-status')).toContainText('konnte nicht gespeichert werden');
-    await expect(page.getByRole('button',{name:'Speichern erneut versuchen'})).toBeHidden();
+    await expect(page.locator('#save-status')).toBeInViewport();
+    const retry=page.getByRole('button',{name:'Speichern erneut versuchen'});
+    await expect(retry).toBeInViewport();
     await game.locator('#go').click();
     await game.locator('.photo').first().click();
     await game.locator('#proceed').press('Enter');
-    for (const name of ['Stopp','Rückwärts','Gas']) {
+    for (const name of ['Links','Rechts','Stopp','Rückwärts','Gas']) {
       const control=game.getByRole('button',{name,exact:true});
       expect.soft(await hostedHitTarget(page,control),name).toBe('game');
       await control.tap();
     }
+    for (const id of ['hud','timing','map','info']) {
+      expect(await hostedHitTarget(page,game.locator(`#${id}`)),id).toBe('game');
+    }
+    await expect(page.getByRole('button',{name:'Abmelden'})).toBeInViewport();
+    await retry.tap();
+    await expect(page.locator('#save-status')).toContainText('Bestzeit gespeichert');
     await page.getByRole('button',{name:'Hauptmenü'}).tap();
     await expect(page.locator('#save-status')).toBeVisible();
-    await page.getByRole('button',{name:'Speichern erneut versuchen'}).tap();
-    await expect(page.locator('#save-status')).toContainText('Bestzeit gespeichert');
     expect(submissions).toEqual([{p_driving_ms:10000,p_collisions:1},{p_driving_ms:10000,p_collisions:1}]);
   });
 });
@@ -288,6 +294,7 @@ async function openHudGame(page) {
     window.hudTest={
       tick(dt=0){clock.getDelta=()=>dt;frame();},
       speed(value){v=value;this.tick();},
+      impact(){hit();this.tick();},
       arrive(){
         const target=phase?HOME:GOAL;
         car.position.set(target.x,0,target.z);v=0;
@@ -319,16 +326,20 @@ test('driving HUD converts signed speed to km/h and shows simulated gears', asyn
   }
 });
 
-test('driving HUD keeps cumulative milliseconds across the workflow and resets next round', async ({page}) => {
+test('driving HUD resets raw time but keeps the local best including penalties', async ({page}) => {
   await openHudGame(page);
-  const clock=page.locator('#clock'), proceed=page.locator('#proceed');
+  const clock=page.locator('#clock'), proceed=page.locator('#proceed'), best=page.locator('#best');
   const advance=dt=>page.evaluate(value=>window.hudTest.tick(value),dt);
   const arrive=()=>page.evaluate(()=>window.hudTest.arrive());
   await advance(.1);
   await proceed.click();
   await expect(clock).toHaveText('0:00,000');
+  await expect(page.locator('#timing')).toContainText('Lokale Bestzeit inkl. Strafen');
+  await expect(best).toHaveText('—');
   await advance(.043);
   await expect(clock).toHaveText('0:00,043');
+  await page.evaluate(()=>window.hudTest.impact());
+  await expect(page.locator('#penalty')).toHaveText('+3 s');
   await arrive();
   await expect(page.locator('#screen')).toHaveText('Bild-KI-Auswertung');
   await expect(clock).toBeHidden();
@@ -347,9 +358,10 @@ test('driving HUD keeps cumulative milliseconds across the workflow and resets n
   await page.locator('.photo').first().click();
   await proceed.click();
   await expect(clock).toHaveText('0:00,000');
+  await expect(best).toHaveText('0:06,315');
 });
 
-test('driving HUD fits next to navigation, minimap and touch controls on constrained screens', async ({page}) => {
+test('driving HUD floats in four corners without covering touch controls', async ({page}) => {
   await openHudGame(page);
   await page.locator('#proceed').click();
   await page.evaluate(()=>window.hudTest.speed(30));
@@ -359,22 +371,43 @@ test('driving HUD fits next to navigation, minimap and touch controls on constra
   await expect(page.locator('#penalty')).toHaveText('+0 s');
   await expect(page.locator('#hits')).toHaveText('0');
   const overlaps=(a,b)=>a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.height&&b.y<a.y+a.height;
-  for (const {width,height} of [{width:1280,height:360},{width:320,height:568},{width:390,height:844},{width:667,height:375}]) {
+  for (const [width,height] of [[1920,1080],[1280,720],[1280,360],[390,844],[320,568],[667,240]]) {
     await page.setViewportSize({width,height});
-    const box=await info.boundingBox();
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.x+box.width).toBeLessThanOrEqual(width);
-    expect(box.y+box.height).toBeLessThanOrEqual(height);
-    for (const id of ['hud','map','pad']) {
-      const other=await page.locator(`#${id}`).boundingBox();
-      if(id==='pad'&&width>760)continue;
-      expect(other).not.toBeNull();
-      expect(overlaps(box,other),`#info overlaps #${id} at ${width}×${height}`).toBe(false);
+    const ids=['hud','timing','map','info',...(width<=760?['pad']:[])];
+    const boxes=await page.evaluate(ids=>ids.map(id=>{
+      const element=document.getElementById(id);
+      if (!element?.getClientRects().length) return null;
+      const {x,y,width,height}=element.getBoundingClientRect();
+      return {x,y,width,height};
+    }),ids);
+    for (const [i,box] of boxes.entries()) {
+      const label=`#${ids[i]} at ${width}×${height}`;
+      expect(box,label).not.toBeNull();
+      expect(box.x,label).toBeGreaterThanOrEqual(0);
+      expect(box.y,label).toBeGreaterThanOrEqual(0);
+      expect(box.x+box.width,label).toBeLessThanOrEqual(width);
+      expect(box.y+box.height,label).toBeLessThanOrEqual(height);
+      for (let j=0;j<i;j++) expect(overlaps(box,boxes[j]),`${label} overlaps #${ids[j]}`).toBe(false);
     }
+    const [nav,timing,map,telemetry]=boxes;
+    expect(nav.x+nav.width/2).toBeLessThan(width/2);
+    expect(nav.y+nav.height/2).toBeLessThan(height/2);
+    expect(timing.x+timing.width/2).toBeGreaterThan(width/2);
+    expect(timing.y+timing.height/2).toBeLessThan(height/2);
+    expect(map.x+map.width/2).toBeLessThan(width/2);
+    expect(map.y+map.height/2).toBeGreaterThan(height/2);
+    expect(telemetry.x+telemetry.width/2).toBeGreaterThan(width/2);
+    expect(telemetry.y+telemetry.height/2).toBeGreaterThan(height/2);
   }
-  const fontSize=id=>page.locator(`#${id}`).evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
-  expect(await fontSize('speed')).toBeGreaterThan(await fontSize('clock'));
+  for (const id of ['speed','gear','clock','best']) {
+    const style=await page.locator(`#${id}`).evaluate(element=>{
+      const s=getComputedStyle(element);
+      return {italic:s.fontStyle,weight:Number(s.fontWeight),outline:parseFloat(s.webkitTextStrokeWidth)};
+    });
+    expect(style.italic,id).toBe('italic');
+    expect(style.weight,id).toBeGreaterThanOrEqual(800);
+    expect(style.outline,id).toBeGreaterThan(0);
+  }
 });
 
 test('returning just after finishing keeps a pending score and retries it from the menu', async ({page}) => {

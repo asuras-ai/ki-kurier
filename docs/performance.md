@@ -34,8 +34,8 @@ node scripts\benchmark-game.mjs --source $reference --output $baseline --capture
 node scripts\benchmark-game.mjs --source .\ki-kurier.html --output $candidate --capture-only
 ```
 
-Task 2 should run the parity test after tuning extraction and inspect the
-side-by-side `launch`, `acceleration`, `turn` and `return` images
+Use the parity test after tuning extraction and inspect the side-by-side
+`launch`, `acceleration`, `turn` and `return` images
 (`baseline.json.<name>.png` and `candidate.json.<name>.png`). The JSON carries
 camera positions, quaternions and hashes. Compare images only with matching
 browser, backend, fonts, viewport and render settings. The PNGs come directly
@@ -91,3 +91,13 @@ its normal display settings is still missing. There is no optimization result
 to report. The reference and unchanged candidate matched all 14 simulation
 checkpoints and four scene hashes in both the headless parity test and a
 separate headed CLI comparison.
+
+## HUD and tuning extraction — Task 2
+
+The unchanged Classic parity test matched all 14 simulation checkpoints and
+four renderer-only scene hashes after the HUD and tuning extraction. The
+separate headed Edge capture also produced byte-identical `launch`,
+`acceleration`, `turn` and `return` PNGs. Edge layout tests cover five requested
+viewports and a short hosted touch viewport with a failed score save. These
+are parity and layout checks, not a performance result. Task 3 and the
+representative office-laptop check remain pending.

@@ -3,7 +3,7 @@
 > **For agentic workers:** Use superpowers:subagent-driven-development or
 > superpowers:executing-plans to implement this plan task-by-task.
 
-**Status:** Proposed implementation sequence; awaiting execution approval.
+**Status:** Tasks 1 and 2 implemented on `classic-arcade`; Task 3 is pending.
 **Goal:** Improve HUD readability and measured performance without changing Classic.
 **Architecture:** Keep the final inline game module, vendored renderer and hosted
 shell. Use test-side instrumentation for baselines, followed by focused changes.
