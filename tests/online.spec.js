@@ -133,6 +133,104 @@ test('signed-in menu launches an edge-to-edge time trial without scrolling', asy
   await expect.poll(()=>boardRequests).toBe(2);
 });
 
+async function openHudGame(page) {
+  const html=await readFile('ki-kurier.html','utf8');
+  const end=html.lastIndexOf('frame();');
+  // Step the real animation frame with a fixed delta and no background frames.
+  const controls=`
+    window.requestAnimationFrame=()=>0;
+    window.hudTest={
+      tick(dt=0){clock.getDelta=()=>dt;frame();},
+      speed(value){v=value;this.tick();},
+      arrive(){
+        const target=phase?HOME:GOAL;
+        car.position.set(target.x,0,target.z);v=0;
+        for(let i=0;i<170&&state==='play';i++)update(.01);
+        this.tick();
+      }
+    };
+  `;
+  await page.route('**/ki-kurier.html', route=>route.fulfill({
+    contentType:'text/html',body:html.slice(0,end)+controls+html.slice(end),
+  }));
+  await page.goto('/ki-kurier.html');
+  await page.locator('#go').click();
+  for (const index of [0,3,4]) await page.locator('.photo').nth(index).click();
+}
+
+test('driving HUD converts signed speed to km/h and shows simulated gears', async ({page}) => {
+  await openHudGame(page);
+  await page.locator('#proceed').click();
+  await expect(page.locator('#info')).toContainText('Gang');
+  await expect(page.locator('#info')).toContainText('km/h');
+  for (const [speed, kmh, gear] of [
+    [0,'0','N'], [-0.01,'0','N'], [-5,'18','R'], [5,'18','1'], [6,'22','2'],
+    [12,'43','3'], [17,'61','4'], [25,'90','5'], [30,'108','5'],
+  ]) {
+    await page.evaluate(value=>window.hudTest.speed(value),speed);
+    await expect(page.locator('#speed')).toHaveText(kmh);
+    await expect(page.locator('#gear')).toHaveText(gear);
+  }
+});
+
+test('driving HUD keeps cumulative milliseconds across the workflow and resets next round', async ({page}) => {
+  await openHudGame(page);
+  const clock=page.locator('#clock'), proceed=page.locator('#proceed');
+  const advance=dt=>page.evaluate(value=>window.hudTest.tick(value),dt);
+  const arrive=()=>page.evaluate(()=>window.hudTest.arrive());
+  await advance(.1);
+  await proceed.click();
+  await expect(clock).toHaveText('0:00,000');
+  await advance(.043);
+  await expect(clock).toHaveText('0:00,043');
+  await arrive();
+  await expect(page.locator('#screen')).toHaveText('Bild-KI-Auswertung');
+  await expect(clock).toBeHidden();
+  for(let i=0;i<22;i++)await advance(.1);
+  await expect(page.locator('#screen')).toHaveText('KI-Kalkulation');
+  await advance(.1);
+  await proceed.click();
+  await expect(clock).toHaveText('0:01,653');
+  await advance(.052);
+  await expect(clock).toHaveText('0:01,705');
+  await arrive();
+  await expect(page.locator('#screen')).toHaveText('Kalkulation importieren');
+  await proceed.click();
+  await page.locator('#go').click();
+  await advance(.1);
+  await page.locator('.photo').first().click();
+  await proceed.click();
+  await expect(clock).toHaveText('0:00,000');
+});
+
+test('driving HUD fits next to navigation, minimap and touch controls on constrained screens', async ({page}) => {
+  await openHudGame(page);
+  await page.locator('#proceed').click();
+  await page.evaluate(()=>window.hudTest.speed(30));
+  const info=page.locator('#info');
+  await expect(info).toContainText('Strafzeit');
+  await expect(info).toContainText('Pylonen');
+  await expect(page.locator('#penalty')).toHaveText('+0 s');
+  await expect(page.locator('#hits')).toHaveText('0');
+  const overlaps=(a,b)=>a.x<b.x+b.width&&b.x<a.x+a.width&&a.y<b.y+b.height&&b.y<a.y+a.height;
+  for (const {width,height} of [{width:1280,height:360},{width:320,height:568},{width:390,height:844},{width:667,height:375}]) {
+    await page.setViewportSize({width,height});
+    const box=await info.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.x+box.width).toBeLessThanOrEqual(width);
+    expect(box.y+box.height).toBeLessThanOrEqual(height);
+    for (const id of ['hud','map','pad']) {
+      const other=await page.locator(`#${id}`).boundingBox();
+      if(id==='pad'&&width>760)continue;
+      expect(other).not.toBeNull();
+      expect(overlaps(box,other),`#info overlaps #${id} at ${width}×${height}`).toBe(false);
+    }
+  }
+  const fontSize=id=>page.locator(`#${id}`).evaluate(el=>parseFloat(getComputedStyle(el).fontSize));
+  expect(await fontSize('speed')).toBeGreaterThan(await fontSize('clock'));
+});
+
 test('returning just after finishing keeps a pending score and retries it from the menu', async ({page}) => {
   const submissions=[];
   let failFirst;
