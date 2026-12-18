@@ -23,6 +23,8 @@ Profiles and scores have no direct client access. Use the `get_leaderboard` and 
 
 ## Conventions
 
+- Maintain `docs\README.md` and the relevant design, implementation and performance documents whenever behaviour, architecture or operational requirements change. Separate approved plans from shipped features and measured results; do not claim performance gains without recording the measurement conditions.
+
 - e-Gutachten and Qapter Claims are simulated locally. `cases` indexes `photos`, and selection and damage checks use the same photo objects. Keep estimate amounts in integer cents, round the 19% tax in cents, and format displayed amounts via `money()` (`de-DE`, EUR). User-facing text is German.
 - Keyboard and touch controls share `keys` via `KeyboardEvent.code` and the pad buttons' `data-key` values. Preserve input clearing on driving/workflow transitions and on window blur.
 - The best time is stored under `kiKurierBest` in `localStorage`; play still works if storage is unavailable. Teams sharing uses a page link on non-loopback HTTP(S) hosts and attachment instructions for local use, with a manual-copy fallback.

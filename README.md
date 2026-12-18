@@ -4,6 +4,10 @@ A German-language driving game simulating the e-Gutachten / Qapter Claims workfl
 The standalone `ki-kurier.html` works offline. The hosted entry point adds Supabase
 accounts and a private leaderboard without changing the driving mechanics.
 
+See [project documentation](docs/README.md) for approved designs, implementation
+plans and performance decisions. Planned work is labelled separately from shipped
+features.
+
 ## Development
 
 Use Node.js 22 or newer and npm.
