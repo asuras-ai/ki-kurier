@@ -4,7 +4,8 @@ import { createGameBridge } from './game-bridge.js';
 
 const $ = id => document.getElementById(id);
 let client, mode = 'login', owner = null, generation = 0, recovery = false;
-let bridge, publicConfig;
+let activeGame, publicConfig, boardRequest = 0;
+let saves = new Map(), lastSave = '';
 let authRevision = 0, sessionOwner = null, recoverySession = null;
 const status = message => { $('status').textContent = message; };
 const redirectTo = location.origin + '/';
@@ -37,20 +38,35 @@ function setMode(next) {
   $('register-tab').setAttribute('aria-pressed', next === 'register');
 }
 
+function releaseBridge(bridge) {
+  if (!saves.has(bridge)) bridge?.dispose();
+}
+
 function removeGame() {
-  bridge?.dispose();
-  bridge = null;
+  releaseBridge(activeGame?.bridge);
+  activeGame = null;
   $('game-host').replaceChildren();
-  $('save-status').textContent = '';
-  $('retry').hidden = true;
+  $('game-host').hidden = true;
+  $('main-menu').hidden = true;
+  document.body.classList.remove('playing');
+}
+
+function showSaveStatus() {
+  const retry = [...saves.values()].find(save => save.retry);
+  $('retry').hidden = !retry;
+  $('save-status').textContent = retry?.message || (saves.size ? 'Bestzeit wird gespeichert …' : lastSave);
 }
 
 function clearAccount() {
   owner = null;
   generation++;
+  for (const game of saves.keys()) game.dispose();
+  saves = new Map();
+  lastSave = '';
   removeGame();
+  showSaveStatus();
   $('scores').replaceChildren();
-  $('leaderboard').hidden = true;
+  $('menu').hidden = true;
   $('account').hidden = false;
   $('logout').hidden = true;
 }
@@ -61,8 +77,9 @@ function formatTime(ms) {
 
 async function loadBoard() {
   const current = generation;
+  const request = ++boardRequest;
   const { data, error } = await client.rpc('get_leaderboard');
-  if (current !== generation || !owner) return;
+  if (current !== generation || request !== boardRequest || !owner) return;
   $('scores').replaceChildren();
   if (error) {
     if (error.code === '42501') clearAccount();
@@ -78,6 +95,55 @@ async function loadBoard() {
     $('scores').append(row);
   }
   $('empty-board').hidden = data.length !== 0;
+}
+
+function scoreRound(source) {
+  const player = owner, accountSaves = saves;
+  const bridge = createGameBridge({
+    origin:location.origin, source, userId:player,
+    submitScore:async ({drivingMs,collisions}) => {
+      const { data, error } = await client.auth.getSession();
+      if (error || !data.session || data.session.user.id !== player || owner !== player || accountSaves !== saves) {
+        throw new Error('Bitte erneut anmelden. Diese Runde wurde nicht gespeichert.');
+      }
+      const token = data.session.access_token;
+      // Bind an in-flight submission to its original account, even during logout.
+      const scoring = createClient(publicConfig.supabaseUrl, publicConfig.supabasePublishableKey,
+        {accessToken:async () => token});
+      const result = await scoring.rpc('submit_score', {p_driving_ms:drivingMs,p_collisions:collisions});
+      if (result.error) throw new Error('Bestzeit konnte nicht gespeichert werden. Bitte erneut versuchen.');
+      return result.data[0];
+    },
+    onStatus:(kind,result,retryable) => {
+      if (accountSaves !== saves || player !== sessionOwner) return;
+      saves.delete(bridge);
+      if (kind === 'saving') saves.set(bridge, {});
+      else if (kind === 'error' && retryable) saves.set(bridge, {message:result,retry:() => bridge.retry()});
+      else {
+        lastSave = kind === 'saved' ? result.improved ? 'Neue persönliche Bestzeit gespeichert!' : 'Runde gespeichert. Deine bisherige Bestzeit bleibt bestehen.'
+          : kind === 'error' ? result : '';
+        if (bridge !== activeGame?.bridge) bridge.dispose();
+      }
+      showSaveStatus();
+      if (kind === 'saved') loadBoard().catch(error => status(error.message));
+    },
+  });
+  return bridge;
+}
+
+function launchGame() {
+  if (!owner || owner !== sessionOwner || activeGame) return;
+  const frame = document.createElement('iframe');
+  frame.id = 'game';
+  frame.title = 'KI-Kurier Fahrspiel';
+  frame.src = '/ki-kurier.html';
+  $('game-host').append(frame);
+  activeGame = {source:frame.contentWindow};
+  $('menu').hidden = true;
+  $('game-host').hidden = false;
+  $('main-menu').hidden = false;
+  document.body.classList.add('playing');
+  $('main-menu').focus();
 }
 
 async function syncAccount(event, session) {
@@ -106,41 +172,12 @@ async function syncAccount(event, session) {
     return;
   }
   if (owner !== user.id) {
-    removeGame();
+    clearAccount();
     owner = user.id;
-    const frame = document.createElement('iframe');
-    frame.id = 'game';
-    frame.title = 'KI-Kurier Fahrspiel';
-    frame.src = '/ki-kurier.html';
-    $('game-host').append(frame);
-    const player = user.id;
-    bridge = createGameBridge({
-      origin:location.origin, source:frame.contentWindow, userId:player,
-      submitScore:async ({drivingMs,collisions}) => {
-        const { data, error } = await client.auth.getSession();
-        if (error || !data.session || data.session.user.id !== player || owner !== player) {
-          throw new Error('Bitte erneut anmelden. Diese Runde wurde nicht gespeichert.');
-        }
-        const token = data.session.access_token;
-        // Bind an in-flight submission to its original account, even during logout.
-        const scoring = createClient(publicConfig.supabaseUrl, publicConfig.supabasePublishableKey,
-          {accessToken:async () => token});
-        const result = await scoring.rpc('submit_score', {p_driving_ms:drivingMs,p_collisions:collisions});
-        if (result.error) throw new Error('Bestzeit konnte nicht gespeichert werden. Bitte erneut versuchen.');
-        return result.data[0];
-      },
-      onStatus:(kind,result,retryable) => {
-        $('retry').hidden = kind !== 'error' || !retryable;
-        $('save-status').textContent = kind === 'saving' ? 'Bestzeit wird gespeichert …'
-          : kind === 'saved' ? result.improved ? 'Neue persönliche Bestzeit gespeichert!' : 'Runde gespeichert. Deine bisherige Bestzeit bleibt bestehen.'
-          : kind === 'error' ? result : '';
-        if (kind === 'saved') loadBoard().catch(error => status(error.message));
-      },
-    });
   }
   $('account').hidden = true;
   $('logout').hidden = false;
-  $('leaderboard').hidden = false;
+  $('menu').hidden = !!activeGame;
   status('');
   await loadBoard();
 }
@@ -228,8 +265,33 @@ $('logout').onclick = () => action($('logout'), async () => {
   status('Abgemeldet.');
 });
 $('refresh').onclick = () => action($('refresh'), loadBoard);
-$('retry').onclick = () => bridge?.retry();
-addEventListener('message', event => { bridge?.handleMessage(event); });
+$('time-trial').onclick = launchGame;
+$('retry').onclick = () => [...saves.values()].find(save => save.retry)?.retry();
+$('main-menu').onclick = () => {
+  if (!activeGame || activeGame.closing) return;
+  activeGame.closing = true;
+  // Drain already-posted game messages before destroying the frame.
+  postMessage('ki-kurier:menu', location.origin);
+};
+addEventListener('message', event => {
+  if (!activeGame || !owner || owner !== sessionOwner || event.origin !== location.origin) return;
+  if (event.source === window && event.data === 'ki-kurier:menu' && activeGame.closing) {
+    removeGame();
+    $('menu').hidden = false;
+    $('time-trial').focus();
+    loadBoard().catch(error => status(error.message));
+    return;
+  }
+  const {data} = event;
+  if (event.source !== activeGame.source || typeof data?.runId !== 'string' || !data.runId || data.runId.length > 100) return;
+  if (data.type === 'ki-kurier:started' && data.runId !== activeGame.runId) {
+    // A completed round can still be saving or waiting for retry when the next starts.
+    releaseBridge(activeGame.bridge);
+    activeGame.runId = data.runId;
+    activeGame.bridge = scoreRound(activeGame.source);
+  }
+  activeGame.bridge?.handleMessage(event);
+});
 
 async function boot() {
   const response = await fetch('/api/config');
@@ -242,6 +304,7 @@ async function boot() {
     if (nextOwner !== sessionOwner || event === 'SIGNED_OUT') {
       authRevision++;
       sessionOwner = nextOwner;
+      if (owner && owner !== nextOwner) clearAccount();
       if (recoverySession && recoverySession.user.id !== nextOwner) {
         recovery = false;
         recoverySession = null;

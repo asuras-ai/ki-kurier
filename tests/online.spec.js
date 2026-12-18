@@ -66,6 +66,7 @@ test('login shows a private leaderboard without email addresses and logout remov
   await expect(page.locator('#leaderboard')).toContainText('driver');
   await expect(page.locator('#leaderboard')).not.toContainText('@');
   await expect(page.locator('#leaderboard')).toContainText('0:16,000');
+  await page.getByRole('button',{name:'Zeitfahren',exact:true}).click();
   await expect(page.locator('#game')).toHaveCount(1);
   await page.getByRole('button',{name:'Abmelden'}).click();
   await expect(page.locator('#game')).toHaveCount(0);
@@ -98,6 +99,78 @@ test('mobile shell has no horizontal overflow', async ({page}) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test('signed-in menu launches an edge-to-edge time trial without scrolling', async ({page}) => {
+  let boardRequests=0;
+  await backend(page, {'/rest/v1/rpc/get_leaderboard':route=>{
+    boardRequests++;
+    return route.fulfill({json:[]});
+  }});
+  await page.setViewportSize({width:1440,height:840});
+  await page.goto('/'); await login(page);
+  await expect(page.locator('#leaderboard')).toBeVisible();
+  await expect(page.locator('#game')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Rennen · Demnächst'})).toBeDisabled();
+  await page.getByRole('button',{name:'Zeitfahren',exact:true}).click();
+  await expect(page.locator('#leaderboard')).toBeHidden();
+  for (const {width,height} of [{width:1440,height:840},{width:390,height:620}]) {
+    await page.setViewportSize({width,height});
+    await expect.poll(()=>page.locator('#game').boundingBox()).toEqual({x:0,y:0,width,height});
+    expect(await page.evaluate(()=>
+      document.documentElement.scrollWidth === innerWidth && document.documentElement.scrollHeight === innerHeight
+    )).toBe(true);
+    await expect(page.getByRole('button',{name:'Hauptmenü'})).toBeInViewport();
+    await expect(page.getByRole('button',{name:'Abmelden'})).toBeInViewport();
+  }
+  const game=page.frameLocator('#game');
+  await game.locator('#go').click();
+  await game.locator('.photo').first().click();
+  await game.locator('#proceed').click();
+  await expect(game.getByRole('button',{name:'Gas'})).toBeInViewport();
+  await game.getByRole('button',{name:'Gas'}).click();
+  await page.getByRole('button',{name:'Hauptmenü'}).click();
+  await expect(page.locator('#game')).toHaveCount(0);
+  await expect(page.locator('#leaderboard')).toBeVisible();
+  await expect.poll(()=>boardRequests).toBe(2);
+});
+
+test('returning just after finishing keeps a pending score and retries it from the menu', async ({page}) => {
+  const submissions=[];
+  let failFirst;
+  const pending=new Promise(resolve=>{failFirst=resolve;});
+  await backend(page, {
+    '/rest/v1/rpc/submit_score':async route=>{
+      submissions.push(route.request().postDataJSON());
+      if (submissions.length===1) {
+        await pending;
+        return route.fulfill({status:503,json:{message:'Unavailable'}});
+      }
+      return route.fulfill({json:[{total_ms:13000,improved:true}]});
+    },
+    '/rest/v1/rpc/get_leaderboard':route=>route.fulfill({json:[
+      {rank:1,username:'driver',total_ms:submissions.length>1 ? 13000 : 16000,achieved_at:'2026-12-18'},
+    ]}),
+  });
+  await page.goto('/'); await login(page);
+  await expect(page.locator('#leaderboard')).toContainText('0:16,000');
+  await page.getByRole('button',{name:'Zeitfahren',exact:true}).click();
+  const frame=await page.locator('#game').elementHandle().then(el=>el.contentFrame());
+  await frame.evaluate(()=>{
+    parent.postMessage({type:'ki-kurier:started',runId:'done'},location.origin);
+    parent.postMessage({type:'ki-kurier:finished',runId:'done',drivingMs:10000,collisions:1},location.origin);
+    parent.postMessage({type:'ki-kurier:started',runId:'next'},location.origin);
+    parent.document.querySelector('#main-menu').click();
+    parent.postMessage({type:'ki-kurier:started',runId:'stale'},location.origin);
+    parent.postMessage({type:'ki-kurier:finished',runId:'stale',drivingMs:9000,collisions:0},location.origin);
+  });
+  await expect(page.locator('#game')).toHaveCount(0);
+  await expect(page.locator('#save-status')).toContainText('wird gespeichert');
+  failFirst();
+  await page.getByRole('button',{name:'Speichern erneut versuchen'}).click();
+  await expect(page.locator('#save-status')).toContainText('Bestzeit gespeichert');
+  await expect(page.locator('#leaderboard')).toContainText('0:13,000');
+  expect(submissions).toEqual([{p_driving_ms:10000,p_collisions:1},{p_driving_ms:10000,p_collisions:1}]);
+});
+
 test('full workflow submits only after import using the real game finish event', async ({page}) => {
   let submitted;
   await backend(page, {'/rest/v1/rpc/submit_score':route => {
@@ -113,8 +186,8 @@ test('full workflow submits only after import using the real game finish event',
   page.on('pageerror', error=>errors.push(error.message));
   await page.goto('/');
   await login(page);
+  await page.getByRole('button',{name:'Zeitfahren',exact:true}).click();
   const game=page.frameLocator('#game');
-  await page.locator('#game').scrollIntoViewIfNeeded();
   await game.locator('#go').click();
   for (const index of [0,3,4]) await game.locator('.photo').nth(index).click();
   await game.locator('#proceed').click();
@@ -142,6 +215,7 @@ test('failed result save can be retried without changing its payload', async ({p
       : {json:[{total_ms:16000,improved:true}]});
   }});
   await page.goto('/'); await login(page);
+  await page.getByRole('button',{name:'Zeitfahren',exact:true}).click();
   await expect(page.locator('#game')).toHaveCount(1);
   const frame=await page.locator('#game').elementHandle().then(el=>el.contentFrame());
   await frame.evaluate(()=>{
