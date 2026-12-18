@@ -19,7 +19,10 @@ test('Classic trajectory and workflow match the pinned reference', async ({brows
   }
   const [baseline, actual] = recordings;
   expect(actual.checkpoints).toEqual(baseline.checkpoints);
-  const { acceleration, coast, brake, reverse, turn, impact, scan, review, importing, finish, restart } = actual.checkpoints;
+  const { launch, acceleration, coast, brake, reverse, turn, impact, scan, scanning, review,
+    importing, finish, restart } = actual.checkpoints;
+  expect(acceleration.wheelRoll - launch.wheelRoll).toBeGreaterThan(0);
+  expect(turn.wheelRoll).toBeLessThan(brake.wheelRoll);
   expect(acceleration.speed).toBeGreaterThan(coast.speed);
   expect(coast.speed).toBeGreaterThan(0);
   expect(brake.speed).toBe(0);
@@ -28,6 +31,8 @@ test('Classic trajectory and workflow match the pinned reference', async ({brows
   expect(impact.collisions).toBeGreaterThan(0);
   expect([scan.state, review.state, importing.state, finish.state, restart.state])
     .toEqual(['scan', 'review', 'import', 'done', 'choose']);
+  expect(scanning.state).toBe('scan');
+  expect(scanning.scanImageIndex).toBeGreaterThan(scan.scanImageIndex);
   expect(review.drivingSeconds).toBe(scan.drivingSeconds);
   expect(finish.bestSeconds).toBe(finish.drivingSeconds + finish.collisions * 3);
   expect(restart.drivingSeconds).toBe(0);
@@ -41,12 +46,33 @@ test('Classic live sampling warms up before counting RAF intervals and render wo
     const html = await readFile('ki-kurier.html', 'utf8');
     const result = await classic.sampleClassic(page, html, {warmupMs:200, sampleMs:400});
     expect(result.warmupMs).toBe(200);
-    expect(result.frameIntervalsMs.length).toBeGreaterThan(0);
-    expect(result.frameIntervalsMs.every(ms => ms > 0)).toBe(true);
+    expect(result.rafIntervalsMs.length).toBeGreaterThan(0);
+    expect(result.rafIntervalsMs.every(ms => ms > 0)).toBe(true);
+    expect(result.skippedCallbacks).toBe(0);
+    expect(result.renderSamples).toBe(result.rafIntervalsMs.length);
     expect(result.renderCalls.min).toBeGreaterThan(0);
     expect(result.triangles.min).toBeGreaterThan(0);
     expect(result.end.drivingSeconds).toBeGreaterThan(result.start.drivingSeconds);
     expect(result.end.z).toBeLessThan(result.start.z);
+  } finally {
+    await page.close();
+  }
+});
+
+test('Classic RAF callbacks without a render are counted but do not reuse renderer stats', async ({browser}) => {
+  const page = await browser.newPage(classic.captureSettings);
+  try {
+    const source = await readFile('ki-kurier.html', 'utf8');
+    // Leave nonzero stats from the last render, then let the real choose state stop rendering.
+    const html = source.replace(/(^[ \t]*R\.render\(scene,cam\);?[ \t]*)\r?$/m,
+      "$1;\n if(state==='play' && t>=.1)start();");
+    expect(html).not.toBe(source);
+    const result = await classic.sampleClassic(page, html, {warmupMs:0, sampleMs:700});
+    expect(result.end.state).toBe('choose');
+    expect(result.renderSamples).toBeGreaterThan(0);
+    expect(result.skippedCallbacks).toBeGreaterThan(0);
+    expect(result.renderSamples + result.skippedCallbacks).toBe(result.rafIntervalsMs.length);
+    expect(result.renderCalls.min).toBeGreaterThan(0);
   } finally {
     await page.close();
   }

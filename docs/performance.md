@@ -40,11 +40,13 @@ side-by-side `launch`, `acceleration`, `turn` and `return` images
 camera positions, quaternions and hashes. Compare images only with matching
 browser, backend, fonts, viewport and render settings. The PNGs come directly
 from the WebGL drawing buffer: the DOM HUD is not in them and requires its own
-layout tests. The deterministic scenario advances the real game in 10 ms
-steps using the scene's seeded PRNG. It stages a collision and positions the
-car at each ring to exercise real arrival, review, return, finish and restart
-transitions; it is not a complete navigated lap. Camera captures use a snapped
-chase camera at each checkpoint, not an assertion about chase smoothing.
+layout tests. The deterministic scenario feeds 10 ms ticks to the production
+frame loop with a fixed clock and the scene's seeded PRNG. Physics substeps,
+wheel roll, chase-camera updates and scan progression run through that loop.
+It stages a collision and positions the car at each ring to exercise real
+arrival, review, return, finish and restart transitions; it is not a complete
+navigated lap. Captures read the last fully rendered checkpoint without an
+extra render or camera reset.
 
 For performance comparisons, omit `--capture-only`: the CLI launches **headed
 Edge** by default, with a 1280×720 viewport and DPR 1. Keep the window in the
@@ -56,13 +58,17 @@ pages. `--headless` is available for diagnostics, not target-device sign-off.
 The source is loaded through Playwright interception; the benchmark starts no
 server and blocks external requests.
 
-Use each run's `framePacingMs.median` and `p95`, `renderCalls`, `triangles`,
-and `webgl` metadata. RAF intervals measure **browser frame pacing**, not CPU
-cost, GPU execution time or hardware display presentation. Three.js r160's
-default `renderer.info` reset excludes shadow-pass counts. Live runs keep real
-RAF deltas and may traverse slightly different positions between samples; use
-the separate deterministic captures to check trajectory parity. There is no
-FPS pass/fail gate. Check the unmasked renderer, not just the OS adapter name.
+Use `rafCallbackPacingMs.median` and `p95` to compare intervals between observer
+RAF callback timestamps (`rafIntervalsMs`), including callbacks without a
+fresh game render. This is not render or display pacing, CPU cost or GPU
+execution time. `skippedCallbacks` counts intervals with no new Three.js render;
+it is not an estimate of dropped display frames. `renderCalls` and `triangles`
+summarize only fresh `renderSamples` and are null when none occur. Three.js
+r160's default `renderer.info` reset excludes shadow-pass counts. Live runs
+keep real RAF deltas and may traverse slightly different positions between
+samples; use the separate deterministic captures to check trajectory parity.
+There is no FPS pass/fail gate. Check each run's unmasked `webgl` renderer,
+not just the OS adapter name.
 
 ## Reference measurement — 2026-12-18
 
@@ -72,16 +78,16 @@ ANGLE / Intel Graphics `0x0000B090` / Direct3D 11 in all runs. The active
 display reported 200 Hz; the game drew 1280×720 at DPR 1, with antialiasing
 and its normal 2048×2048 shadow map.
 
-| Run | RAF intervals | RAF median / p95 (ms) | Calls median / p95 | Triangles median / p95 |
-| --- | ---: | ---: | ---: | ---: |
-| 1 | 6001 | 5.0 / 5.1 | 143 / 184 | 2186 / 3696 |
-| 2 | 6001 | 5.0 / 5.1 | 143 / 184 | 2186 / 3696 |
-| 3 | 6000 | 5.0 / 5.1 | 143 / 184 | 2186 / 3696 |
+| Run | Fresh render samples | Skipped callbacks | Observer RAF median / p95 (ms) | Calls median / p95 | Triangles median / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 6001 | 0 | 5.0 / 5.1 | 143 / 184 | 2186 / 3696 |
+| 2 | 6001 | 0 | 5.0 / 5.1 | 143 / 184 | 2186 / 3696 |
+| 3 | 6000 | 0 | 5.0 / 5.1 | 143 / 184 | 2186 / 3696 |
 
 This is a hardware-accelerated baseline on the available recent Intel system,
 not evidence that the game meets 60 fps on the intended ordinary office
 laptop. Data from a representative lower-end integrated-graphics laptop at
 its normal display settings is still missing. There is no optimization result
-to report. The reference and unchanged candidate matched all 13 simulation
+to report. The reference and unchanged candidate matched all 14 simulation
 checkpoints and four scene hashes in both the headless parity test and a
 separate headed CLI comparison.

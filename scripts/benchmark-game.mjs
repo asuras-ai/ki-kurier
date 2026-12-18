@@ -16,7 +16,6 @@ async function openFixture(page, html, fixed) {
   if (!entry) throw new Error('Expected frame(); at the end of the final game module');
   const controls = `
     const fixtureSeed = seed;
-    let fixtureTime = 0;
     const fixtureState = () => ({
       x:car.position.x, y:car.position.y, z:car.position.z, speed:v, heading,
       drivingSeconds:t, collisions:dmg, coneHits:hits, arrivalProgress:prog,
@@ -47,14 +46,26 @@ async function openFixture(page, html, fixed) {
         shadowMap:sun.shadow.mapSize.toArray(),
       };
     };
-    ${fixed ? 'window.requestAnimationFrame=()=>0;' : ''}
+    ${fixed ? `
+    let fixtureDelta = 0;
+    window.requestAnimationFrame=()=>0;
+    clock.getDelta=()=>{
+      const dt=fixtureDelta;
+      fixtureDelta=0;
+      clock.elapsedTime+=dt;
+      return dt;
+    };
+    ` : ''}
     window.classicFixture = {
-      state:fixtureState, pose:fixturePose, press:fixturePress, start:fixtureStart,
+      state:()=>({
+        ...fixtureState(), wheelRoll:wheels[0].rotation.x,
+        scanImageIndex:state==='scan' ? scanIndex : null,
+      }),
+      pose:fixturePose, press:fixturePress, start:fixtureStart,
       advance(steps){
         for (let i=0;i<steps;i++){
-          fixtureTime+=.01;
-          if (state==='play') update(.01);
-          else if (state==='scan') scanFrame(.01);
+          fixtureDelta=.01;
+          frame();
         }
       },
       arrive(){
@@ -65,9 +76,7 @@ async function openFixture(page, html, fixed) {
       proceed(){ $('proceed').click(); },
       restart(){ $('go').click(); },
       scene(){
-        // Render and read back in the same task, before the WebGL buffer is discarded.
-        clock.getDelta=()=>0; clock.elapsedTime=fixtureTime; snap=true;
-        frame();
+        // Read the last rendered frame before returning from the browser task.
         return {
           camera:cam.position.toArray(), orientation:cam.quaternion.toArray(),
           png:R.domElement.toDataURL('image/png').split(',')[1],
@@ -86,19 +95,25 @@ async function openFixture(page, html, fixed) {
             cancelAnimationFrame(id);
             reject(new Error('RAF sampling timed out; keep the game page in the foreground'));
           },warmupMs+sampleMs+10000);
-          let id, beginning, first, last, start, northbound=true;
+          let id, beginning, first, last, start, lastRender, skippedCallbacks=0, northbound=true;
           const intervals=[], calls=[], triangles=[];
           function observe(now){
             beginning ??= now;
             if (first===undefined && now-beginning>=warmupMs){
               resetRoute(); northbound=true;
               start=fixtureState(); first=last=now;
+              lastRender=R.info.render.frame;
             }else if (first!==undefined){
               intervals.push(now-last); last=now;
-              calls.push(R.info.render.calls); triangles.push(R.info.render.triangles);
+              const stats=R.info.render;
+              if (stats.frame===lastRender) skippedCallbacks++;
+              else {
+                lastRender=stats.frame;
+                calls.push(stats.calls); triangles.push(stats.triangles);
+              }
               if (now-first>=sampleMs){
                 clearTimeout(deadline);
-                resolve({intervals,calls,triangles,start,end:fixtureState(),elapsedMs:now-first});
+                resolve({intervals,calls,triangles,skippedCallbacks,start,end:fixtureState(),elapsedMs:now-first});
                 return;
               }
             }
@@ -136,6 +151,7 @@ export async function captureClassic(page, html, writeScene = () => {}) {
       record(name,scene);
     };
     f.start();
+    f.advance(1);
     record('launch',true);
     f.pose(-60,60,Math.PI);
     step('acceleration',100,['ArrowUp'],true);
@@ -146,8 +162,9 @@ export async function captureClassic(page, html, writeScene = () => {}) {
     f.pose(-60,-25,Math.PI);
     step('impact',170,['ArrowUp']);
     f.arrive(); record('scan');
-    f.advance(220); record('review');
-    f.proceed(); record('return',true);
+    f.advance(80); record('scanning');
+    f.advance(140); record('review');
+    f.proceed(); f.advance(1); record('return',true);
     f.arrive(); record('importing');
     f.proceed(); record('finish');
     f.restart(); record('restart');
@@ -163,6 +180,7 @@ export async function captureClassic(page, html, writeScene = () => {}) {
 }
 
 function distribution(values) {
+  if (!values.length) return null;
   const sorted = [...values].sort((a,b) => a-b);
   const middle = Math.floor(sorted.length/2);
   return {
@@ -184,7 +202,7 @@ export async function sampleClassic(page, html, {warmupMs,sampleMs} = defaultSam
     ]);
     return {
       warmupMs,sampleMs,webgl,...route,
-      frameIntervalsMs:intervals, framePacingMs:distribution(intervals),
+      rafIntervalsMs:intervals, rafCallbackPacingMs:distribution(intervals), renderSamples:calls.length,
       renderCalls:distribution(calls), triangles:distribution(triangles),
     };
   } finally {
