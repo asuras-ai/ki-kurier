@@ -87,10 +87,9 @@ and its normal 2048×2048 shadow map.
 This is a hardware-accelerated baseline on the available recent Intel system,
 not evidence that the game meets 60 fps on the intended ordinary office
 laptop. Data from a representative lower-end integrated-graphics laptop at
-its normal display settings is still missing. There is no optimization result
-to report. The reference and unchanged candidate matched all 14 simulation
-checkpoints and four scene hashes in both the headless parity test and a
-separate headed CLI comparison.
+its normal display settings is still missing. The reference and unchanged
+Task 1 candidate matched all 14 simulation checkpoints and four scene hashes
+in both the headless parity test and a separate headed CLI comparison.
 
 ## HUD and tuning extraction — Task 2
 
@@ -99,5 +98,41 @@ four renderer-only scene hashes after the HUD and tuning extraction. The
 separate headed Edge capture also produced byte-identical `launch`,
 `acceleration`, `turn` and `return` PNGs. Edge layout tests cover five requested
 viewports and hosted touch viewports at 560×240 and 667×240 with a failed score
-save. These are parity and layout checks, not a performance result. Task 3 and the
-representative office-laptop check remain pending.
+save. These are parity and layout checks, not a performance result.
+
+## HUD text mutations — Task 3
+
+The game skips replacing unchanged text for the driving leg, rounded distance,
+speed, gear, collision penalty and cone count. The raw clock, navigation and
+progress indicators, layout and normal-quality renderer are unchanged.
+
+The baseline was `99bd36d`; the candidate was the guarded-write change
+(HTML Git blob `62d2ac3`). The same headed protocol used Edge 159.0.4402.55,
+Windows 11 build 26200, Core Ultra 7 355, 32 GB RAM, and ANGLE / Intel Graphics
+`0x0000B090` / Direct3D 11 (driver 32.0.101.8826), at 200 Hz with the Windows
+Balanced power plan and AC connected. All runs used 1280×720 at DPR 1,
+antialiasing and the normal 2048×2048 shadow map.
+
+| Source | Fresh render samples (runs 1 / 2 / 3) | Skipped callbacks per run | Observer RAF median / p95 (ms) | Calls median / p95 | Triangles median / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `99bd36d` | 6001 / 6001 / 6001 | 0 | 5.0 / 5.1 | 143 / 184 | 2186 / 3696 |
+| Guarded HUD text | 6001 / 6000 / 6001 | 0 | 5.0 / 5.1 | 143 / 184 | 2186 / 3696 |
+
+A separate headed `MutationObserver` probe used the same driving scenario and
+counted text child replacements from initial drive entry through the end of
+the 5 s warm-up and 30 s sample. Across the six fields, the baseline made
+41,916 replacements, 40,609 of which removed and inserted identical text.
+The candidate made 1,305 replacements (96.9% fewer), none of them identical.
+The probe measures DOM work avoided, not CPU time; it was not active during
+the three-run RAF benchmark.
+
+The headed captures matched all 14 deterministic checkpoints and the camera
+transforms and PNG bytes for all four scenes. The Edge suite also compares
+against the pinned Classic reference and checks desktop/touch layout, hosted
+score flow and offline play.
+
+Observer pacing was consistent with the 200 Hz display cadence for both
+versions. No RAF pacing improvement, GPU speedup or FPS gain was established.
+Validation on a representative ordinary office laptop with lower-end integrated
+graphics at its normal display settings is still outstanding; the 60 fps target
+is not verified there. No reduced-quality mode was added.

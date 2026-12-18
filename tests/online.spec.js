@@ -344,6 +344,35 @@ test('driving HUD converts signed speed to km/h and shows simulated gears', asyn
   }
 });
 
+test('driving HUD changes text only when the displayed driving value changes', async ({page}) => {
+  await openHudGame(page);
+  await page.locator('#proceed').click();
+  const mutations=await page.evaluate(()=>{
+    const ids=['leg','distance','speed','gear','penalty','hits'];
+    const read=()=>Object.fromEntries(ids.map(id=>[id,document.getElementById(id).textContent]));
+    const observer=new MutationObserver(()=>{});
+    for(const id of ids)observer.observe(document.getElementById(id),{childList:true});
+    const changed=()=>observer.takeRecords().map(record=>record.target.id).sort();
+    window.hudTest.tick();
+    const stationary=changed(), before=read();
+    window.hudTest.speed(-5);
+    const reversing=changed(), reverse=read();
+    window.hudTest.speed(5);
+    const forward=changed(), ahead=read();
+    window.hudTest.impact();
+    const impact=changed(), after=read();
+    observer.disconnect();
+    return {stationary,before,reversing,reverse,forward,ahead,impact,after};
+  });
+  expect(mutations.stationary).toEqual([]);
+  expect(mutations.reversing).toEqual(['gear','speed']);
+  expect(mutations.reverse).toEqual({...mutations.before,speed:'18',gear:'R'});
+  expect(mutations.forward).toEqual(['gear']);
+  expect(mutations.ahead).toEqual({...mutations.reverse,gear:'1'});
+  expect(mutations.impact).toEqual(['penalty']);
+  expect(mutations.after).toEqual({...mutations.ahead,penalty:'+3 s'});
+});
+
 test('driving HUD resets raw time but keeps the local best including penalties', async ({page}) => {
   await openHudGame(page);
   const clock=page.locator('#clock'), proceed=page.locator('#proceed'), best=page.locator('#best');

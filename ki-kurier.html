@@ -4375,17 +4375,21 @@ function win(){
  $('go').focus({preventScroll:true})
  reportRound('finished',{drivingMs:Math.round(t*1000),collisions:dmg});
 }
+function setHudText(id,value){
+ const el=$(id);
+ if(el.textContent!==value)el.textContent=value;
+}
 function hud(){
  const T=phase?HOME:GOAL,dx=T.x-car.position.x,dz=T.z-car.position.z,d=Math.hypot(dx,dz);
- $('leg').textContent=phase?`03 / 03 · Kalkulation · ${money(estimate.gross)}`:`02 / 03 · ${imageCount(submitted.length)} an Bord`;
+ setHudText('leg',phase?`03 / 03 · Kalkulation · ${money(estimate.gross)}`:`02 / 03 · ${imageCount(submitted.length)} an Bord`);
  const task=prog>0?(phase?'Import vorbereiten …':'Bilder übertragen …'):d<9?'Im grünen Ring anhalten!':phase?'Zurück zu e-Gutachten':'Qapter Claims Visual Intelligence';
  if($('task').textContent!==task)$('task').textContent=task;
  $('dir').style.transform=`rotate(${heading-Math.atan2(dx,dz)}rad)`;
- $('distance').textContent=Math.round(d)+' m';
+ setHudText('distance',Math.round(d)+' m');
  const kmh=v*3.6,speed=Math.round(Math.abs(kmh));
- $('clock').textContent=lapTime(t);$('speed').textContent=speed;
- $('gear').textContent=speed===0?'N':kmh<0?'R':Math.min(5,1+Math.floor(kmh/20));
- $('penalty').textContent=`+${dmg*3} s`;$('hits').textContent=hits;
+ $('clock').textContent=lapTime(t);setHudText('speed',String(speed));
+ setHudText('gear',speed===0?'N':kmh<0?'R':String(Math.min(5,1+Math.floor(kmh/20))));
+ setHudText('penalty',`+${dmg*3} s`);setHudText('hits',String(hits));
  $('bar').hidden=!prog;$('fill').style.width=prog*100+'%'
 }
 const mc=$('map').getContext('2d'),mx=v=>(v+105)*170/210,bg=document.createElement('canvas');bg.width=bg.height=170;

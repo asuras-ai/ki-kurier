@@ -25,8 +25,9 @@ and the minimap sits at bottom left above the touch controls when shown.
 
 The HUD and Classic tuning extraction are implemented on the branch. The car
 and track retain their appearance and handling, without the previously discussed
-textureless scenery makeover. Performance optimization and representative target
-hardware validation are still pending.
+textureless scenery makeover. The driving HUD also skips redundant text
+replacements. The [benchmark](performance.md) measured less HUD DOM work but
+no RAF pacing gain; representative office-laptop validation is still pending.
 
 ## Documentation conventions
 
