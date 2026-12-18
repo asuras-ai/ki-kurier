@@ -16,11 +16,11 @@ See the root README for setup, commands and deployment requirements.
 
 - [Classic visuals and arcade HUD design](superpowers/specs/2026-12-18-classic-arcade-design.md)
 - [Implementation plan](superpowers/plans/2026-12-18-classic-arcade-plan.md)
+- [Classic baseline and benchmark](performance.md)
 
 The next release preserves the existing car and track appearance and handling.
 It does not introduce the previously discussed textureless scenery makeover.
-Performance targets are not measurements: no representative office-laptop
-benchmark has been recorded yet.
+See the benchmark for measured conditions and target-device limitations.
 
 ## Documentation conventions
 

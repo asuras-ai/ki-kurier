@@ -2,6 +2,55 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { execFileSync } from 'node:child_process';
+import * as classic from '../scripts/benchmark-game.mjs';
+
+test('Classic trajectory and workflow match the pinned reference', async ({browser}) => {
+  const reference = execFileSync('git', ['cat-file', 'blob', '38e07afd169f72be8e8cd631af6c4ad85bd57f0e:ki-kurier.html'], {encoding:'utf8'});
+  const candidate = await readFile('ki-kurier.html', 'utf8');
+  const recordings = [];
+  for (const html of [reference, candidate]) {
+    const page = await browser.newPage(classic.captureSettings);
+    try {
+      recordings.push(await classic.captureClassic(page, html));
+    } finally {
+      await page.close();
+    }
+  }
+  const [baseline, actual] = recordings;
+  expect(actual.checkpoints).toEqual(baseline.checkpoints);
+  const { acceleration, coast, brake, reverse, turn, impact, scan, review, importing, finish, restart } = actual.checkpoints;
+  expect(acceleration.speed).toBeGreaterThan(coast.speed);
+  expect(coast.speed).toBeGreaterThan(0);
+  expect(brake.speed).toBe(0);
+  expect(reverse.speed).toBeLessThan(0);
+  expect(turn.heading).not.toBe(reverse.heading);
+  expect(impact.collisions).toBeGreaterThan(0);
+  expect([scan.state, review.state, importing.state, finish.state, restart.state])
+    .toEqual(['scan', 'review', 'import', 'done', 'choose']);
+  expect(review.drivingSeconds).toBe(scan.drivingSeconds);
+  expect(finish.bestSeconds).toBe(finish.drivingSeconds + finish.collisions * 3);
+  expect(restart.drivingSeconds).toBe(0);
+  expect(Object.keys(actual.scenes)).toEqual(['launch', 'acceleration', 'turn', 'return']);
+  expect(actual.scenes).toEqual(baseline.scenes);
+});
+
+test('Classic live sampling warms up before counting RAF intervals and render work', async ({browser}) => {
+  const page = await browser.newPage(classic.captureSettings);
+  try {
+    const html = await readFile('ki-kurier.html', 'utf8');
+    const result = await classic.sampleClassic(page, html, {warmupMs:200, sampleMs:400});
+    expect(result.warmupMs).toBe(200);
+    expect(result.frameIntervalsMs.length).toBeGreaterThan(0);
+    expect(result.frameIntervalsMs.every(ms => ms > 0)).toBe(true);
+    expect(result.renderCalls.min).toBeGreaterThan(0);
+    expect(result.triangles.min).toBeGreaterThan(0);
+    expect(result.end.drivingSeconds).toBeGreaterThan(result.start.drivingSeconds);
+    expect(result.end.z).toBeLessThan(result.start.z);
+  } finally {
+    await page.close();
+  }
+});
 
 const uid = '00000000-0000-0000-0000-000000000001';
 const user = { id:uid, aud:'authenticated', role:'authenticated', email:'driver@carexpert.de',
