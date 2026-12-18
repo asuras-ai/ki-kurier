@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>carexpert KI-Kurier · Bestenliste</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/online.css">
+  <script type="module" src="/online.js"></script>
+</head>
+<body>
+  <header><strong>car<span>expert</span> · KI-Kurier</strong><button id="logout" hidden>Abmelden</button></header>
+  <main>
+    <section id="account" class="card" aria-labelledby="heading">
+      <h1 id="heading">Gemeinsam auf Bestzeit</h1>
+      <p>Für carexpert: Schadenbilder zur KI bringen, Kalkulation zurückfahren und die persönliche Bestzeit verbessern.</p>
+      <nav aria-label="Konto"><button id="login-tab" aria-pressed="true">Anmelden</button><button id="register-tab" aria-pressed="false">Registrieren</button></nav>
+      <form id="account-form">
+        <label id="username-field">Benutzername<input id="username" name="username" autocomplete="username" required minlength="3" maxlength="24"></label>
+        <label id="email-field" hidden>E-Mail<input id="email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="name@carexpert.de"></label>
+        <label id="password-field">Passwort<input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <p id="password-help" hidden>Mindestens 12 Zeichen. Benutzername: 3–24 Buchstaben, Ziffern oder Unterstriche.</p>
+        <button id="submit" class="primary" disabled>Anmelden</button>
+      </form>
+      <button id="resend" hidden>Bestätigung erneut senden</button>
+      <button id="forgot">Passwort vergessen</button>
+    </section>
+    <p id="status" role="status" aria-live="polite">Anmeldung wird geladen …</p>
+    <section id="leaderboard" class="card" hidden aria-labelledby="board-heading">
+      <div class="row"><h2 id="board-heading">Bestenliste</h2><button id="refresh">Aktualisieren</button></div>
+      <p>Deine schnellste abgeschlossene Runde zählt. Jeder harte Aufprall kostet 3 Sekunden.</p>
+      <table><thead><tr><th>Platz</th><th>Benutzername</th><th>Bestzeit</th></tr></thead><tbody id="scores"></tbody></table>
+      <p id="empty-board" hidden>Noch keine Bestzeiten. Fahre die erste Runde!</p>
+    </section>
+    <p id="save-status" aria-live="polite"></p>
+    <button id="retry" hidden>Speichern erneut versuchen</button>
+    <section id="game-host" aria-label="Spiel"></section>
+    <footer><a href="/ki-kurier.html" download>Offline-Spiel herunterladen</a><span>Nur bestätigte Konten erscheinen in der gemeinsamen Bestenliste.</span></footer>
+  </main>
+</body>
+</html>

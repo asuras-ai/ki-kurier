@@ -1,0 +1,226 @@
+import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const uid = '00000000-0000-0000-0000-000000000001';
+const user = { id:uid, aud:'authenticated', role:'authenticated', email:'driver@carexpert.de',
+  email_confirmed_at:'2026-12-18T00:00:00Z', confirmed_at:'2026-12-18T00:00:00Z',
+  created_at:'2026-12-18T00:00:00Z', app_metadata:{provider:'email',providers:['email']}, user_metadata:{username:'driver'} };
+const otherUser = {...user,id:'00000000-0000-0000-0000-000000000002',email:'other@carexpert.de',user_metadata:{username:'other'}};
+function token(account=user) {
+  return `${Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')}.${Buffer.from(JSON.stringify({
+    sub:account.id, aud:'authenticated', role:'authenticated', email:account.email, exp:Math.floor(Date.now()/1000)+3600,
+  })).toString('base64url')}.${Buffer.from('test-signature').toString('base64url')}`;
+}
+const session = (account=user) => ({access_token:token(account),refresh_token:`refresh-${account.id}`,expires_in:3600,token_type:'bearer',user:account});
+
+async function backend(page, overrides = {}, account = user) {
+  await page.route('**/api/config', route => route.fulfill({json:{
+    supabaseUrl:'https://test.supabase.co',supabasePublishableKey:'public-fixture',
+  }}));
+  await page.route('**/api/login', route => route.fulfill({json:session(account)}));
+  await page.route('https://test.supabase.co/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (overrides[path]) return overrides[path](route);
+    if (path.endsWith('/user')) {
+      const jwt=route.request().headers().authorization?.split(' ')[1];
+      const sub=jwt ? JSON.parse(Buffer.from(jwt.split('.')[1],'base64url').toString()).sub : null;
+      return route.fulfill({json:sub===otherUser.id?otherUser:user});
+    }
+    if (path.endsWith('/signup')) return route.fulfill({json:{...user,email_confirmed_at:null,confirmed_at:null}});
+    if (path.endsWith('/token')) return route.fulfill({json:session()});
+    if (path.endsWith('/get_leaderboard')) return route.fulfill({json:[{rank:1,username:'driver',total_ms:16000,achieved_at:'2026-12-18'}]});
+    if (path.endsWith('/submit_score')) return route.fulfill({json:[{total_ms:16000,improved:true}]});
+    if (path.endsWith('/logout') || path.endsWith('/resend') || path.endsWith('/recover')) return route.fulfill({json:{}});
+    throw new Error(`Unexpected request ${path}`);
+  });
+}
+async function login(page) {
+  await page.getByLabel('Benutzername', {exact:true}).fill('driver');
+  await page.getByLabel('Passwort', {exact:true}).fill('a valid password');
+  await page.locator('#account-form').getByRole('button', {name:'Anmelden',exact:true}).click();
+}
+
+test('registration rejects the wrong domain and waits for email confirmation', async ({page}) => {
+  await backend(page);
+  await page.goto('/');
+  await page.getByRole('button',{name:'Registrieren',exact:true}).click();
+  await page.getByLabel('Benutzername', {exact:true}).fill('driver');
+  await page.getByLabel('E-Mail', {exact:true}).fill('driver@evil.de');
+  await page.getByLabel('Passwort', {exact:true}).fill('a valid password');
+  await page.getByRole('button',{name:'Konto erstellen'}).click();
+  await expect(page.getByRole('status')).toContainText('@carexpert.de');
+  await page.getByLabel('E-Mail', {exact:true}).fill('driver@carexpert.de');
+  await page.getByRole('button',{name:'Konto erstellen'}).click();
+  await expect(page.getByRole('status')).toContainText('Bestätigungslink');
+  await expect(page.locator('#game')).toHaveCount(0);
+});
+
+test('login shows a private leaderboard without email addresses and logout removes the game', async ({page}) => {
+  await backend(page);
+  await page.goto('/');
+  await expect(page.locator('#leaderboard')).toBeHidden();
+  await login(page);
+  await expect(page.locator('#leaderboard')).toBeVisible();
+  await expect(page.locator('#leaderboard')).toContainText('driver');
+  await expect(page.locator('#leaderboard')).not.toContainText('@');
+  await expect(page.locator('#leaderboard')).toContainText('0:16,000');
+  await expect(page.locator('#game')).toHaveCount(1);
+  await page.getByRole('button',{name:'Abmelden'}).click();
+  await expect(page.locator('#game')).toHaveCount(0);
+  await expect(page.locator('#leaderboard')).toBeHidden();
+});
+
+test('confirmation works in a fresh browser tab and expired links show an error', async ({page}) => {
+  await backend(page);
+  const s=session();
+  await page.goto(`/#access_token=${s.access_token}&refresh_token=${s.refresh_token}&expires_in=3600&token_type=bearer&type=signup`);
+  await expect(page.locator('#leaderboard')).toBeVisible();
+  await page.getByRole('button',{name:'Abmelden'}).click();
+  await page.goto('/#error=access_denied&error_code=otp_expired&error_description=Link+expired');
+  await expect(page.getByRole('status')).toContainText('Link');
+});
+
+test('network failures and resend failures stay visible', async ({page}) => {
+  await backend(page, {'/auth/v1/resend':route=>route.fulfill({status:429,json:{message:'Too many requests'}})});
+  await page.goto('/');
+  await page.getByRole('button',{name:'Registrieren',exact:true}).click();
+  await page.getByLabel('E-Mail', {exact:true}).fill('driver@carexpert.de');
+  await page.getByRole('button',{name:'Bestätigung erneut senden'}).click();
+  await expect(page.getByRole('status')).toContainText('nicht');
+});
+
+test('mobile shell has no horizontal overflow', async ({page}) => {
+  await backend(page);
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('full workflow submits only after import using the real game finish event', async ({page}) => {
+  let submitted;
+  await backend(page, {'/rest/v1/rpc/submit_score':route => {
+    submitted=route.request().postDataJSON();
+    return route.fulfill({json:[{total_ms:submitted.p_driving_ms,improved:true}]});
+  }});
+  const html=await readFile('ki-kurier.html','utf8');
+  const end=html.lastIndexOf('</script>');
+  // Position the car deterministically; execute the real destination, scan and win logic.
+  const controls=`\nwindow.testDriving={arrive(){const target=phase?HOME:GOAL;car.position.set(target.x,0,target.z);v=0;update(1.6);},scan(){scanFrame(10);}};\n`;
+  await page.route('**/ki-kurier.html', route=>route.fulfill({contentType:'text/html',body:html.slice(0,end)+controls+html.slice(end)}));
+  const errors=[];
+  page.on('pageerror', error=>errors.push(error.message));
+  await page.goto('/');
+  await login(page);
+  const game=page.frameLocator('#game');
+  await page.locator('#game').scrollIntoViewIfNeeded();
+  await game.locator('#go').click();
+  for (const index of [0,3,4]) await game.locator('.photo').nth(index).click();
+  await game.locator('#proceed').click();
+  const frame=page.frames().find(frame=>frame.url().endsWith('/ki-kurier.html'));
+  await frame.evaluate(()=>window.testDriving.arrive());
+  await frame.evaluate(()=>window.testDriving.scan());
+  await expect(game.locator('#screen')).toHaveText('KI-Kalkulation');
+  await game.locator('#proceed').click();
+  await frame.evaluate(()=>window.testDriving.arrive());
+  await expect(game.locator('#screen')).toHaveText('Kalkulation importieren');
+  expect(submitted).toBeUndefined();
+  await game.locator('#proceed').click();
+  await expect(page.locator('#save-status')).toContainText('Bestzeit gespeichert');
+  expect(submitted.p_driving_ms).toBeGreaterThanOrEqual(3200);
+  expect(submitted.p_collisions).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('failed result save can be retried without changing its payload', async ({page}) => {
+  const submissions=[];
+  await backend(page, {'/rest/v1/rpc/submit_score':route => {
+    submissions.push(route.request().postDataJSON());
+    return route.fulfill(submissions.length===1
+      ? {status:503,json:{message:'Unavailable'}}
+      : {json:[{total_ms:16000,improved:true}]});
+  }});
+  await page.goto('/'); await login(page);
+  await expect(page.locator('#game')).toHaveCount(1);
+  const frame=await page.locator('#game').elementHandle().then(el=>el.contentFrame());
+  await frame.evaluate(()=>{
+    parent.postMessage({type:'ki-kurier:started',runId:'retry'},location.origin);
+    parent.postMessage({type:'ki-kurier:finished',runId:'retry',drivingMs:10000,collisions:2},location.origin);
+  });
+  await expect(page.locator('#retry')).toBeVisible();
+  await page.locator('#retry').click();
+  await expect(page.locator('#save-status')).toContainText('Bestzeit gespeichert');
+  expect(submissions).toEqual([{p_driving_ms:10000,p_collisions:2},{p_driving_ms:10000,p_collisions:2}]);
+});
+
+test('offline file remains playable without external requests', async ({page}) => {
+  const errors=[], external=[];
+  page.on('pageerror', error=>errors.push(error.message));
+  await page.route(/^https?:/, route=>{external.push(route.request().url());return route.abort();});
+  await page.goto(pathToFileURL(resolve('ki-kurier.html')).href);
+  await page.locator('#go').click();
+  await expect(page.locator('#screen')).toHaveText('Schadenbilder auswählen');
+  await expect(page.locator('#proceed')).toBeDisabled();
+  await page.locator('.photo').first().click();
+  await page.locator('#proceed').click();
+  await expect(page.locator('#hud')).toBeVisible();
+  await page.keyboard.press('ArrowUp');
+  expect(external).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('password recovery link allows updating the password and returns to login', async ({page}) => {
+  let updated;
+  await backend(page, {'/auth/v1/user':route=>{
+    if (route.request().method()==='PUT') updated=route.request().postDataJSON();
+    return route.fulfill({json:user});
+  }});
+  const s=session();
+  await page.goto(`/#access_token=${s.access_token}&refresh_token=${s.refresh_token}&expires_in=3600&token_type=bearer&type=recovery`);
+  await expect(page.locator('#submit')).toHaveText('Neues Passwort speichern');
+  await page.getByLabel('Passwort',{exact:true}).fill('new safe password');
+  await page.locator('#submit').click();
+  await expect(page.getByRole('status')).toContainText('Passwort geändert');
+  expect(updated.password).toBe('new safe password');
+  await expect(page.locator('#game')).toHaveCount(0);
+});
+
+test('recovery is invalidated when another tab switches accounts', async ({page,context}) => {
+  await backend(page);
+  const s=session();
+  await page.goto(`/#access_token=${s.access_token}&refresh_token=${s.refresh_token}&expires_in=3600&token_type=bearer&type=recovery`);
+  await expect(page.locator('#submit')).toHaveText('Neues Passwort speichern');
+  const other=await context.newPage();
+  await backend(other,{},otherUser);
+  // Start on the login screen without disturbing the recovery tab's existing session.
+  await other.goto('/');
+  await other.evaluate(async s=>{
+    localStorage.setItem('sb-test-auth-token',JSON.stringify({...s,expires_at:Math.floor(Date.now()/1000)+3600}));
+    const channel=new BroadcastChannel('sb-test-auth-token');
+    channel.postMessage({event:'SIGNED_IN',session:s});
+    channel.close();
+  },session(otherUser));
+  await expect(page.locator('#submit')).not.toHaveText('Neues Passwort speichern');
+  await expect(page.locator('#leaderboard')).toBeVisible();
+});
+
+test('delayed login cannot undo an account change followed by logout', async ({page,context}) => {
+  await backend(page);
+  let release, arrived;
+  const pending=new Promise(resolve=>{release=resolve;});
+  const requested=new Promise(resolve=>{arrived=resolve;});
+  await page.route('**/api/login',async route=>{
+    arrived(); await pending; await route.fulfill({json:session()});
+  });
+  await page.goto('/'); await login(page); await requested;
+  const other=await context.newPage();
+  await backend(other,{},otherUser);
+  await other.goto('/'); await login(other);
+  await expect(page.locator('#leaderboard')).toBeVisible();
+  await page.getByRole('button',{name:'Abmelden'}).click();
+  release();
+  await expect(page.locator('#submit')).toBeEnabled();
+  await expect(page.locator('#leaderboard')).toBeHidden();
+  expect(await page.evaluate(()=>localStorage.getItem('sb-test-auth-token'))).toBeNull();
+});
