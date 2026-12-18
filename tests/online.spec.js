@@ -242,8 +242,8 @@ test('hosted menu controls do not cover the gear at 320×568', async ({page}) =>
   await expect(page.locator('#leaderboard')).toBeVisible();
 });
 
-test.describe('hosted short touch layout', () => {
-  test.use({hasTouch:true,isMobile:true,viewport:{width:667,height:240}});
+for (const width of [667,560]) test.describe(`hosted short touch layout at ${width}×240`, () => {
+  test.use({hasTouch:true,isMobile:true,viewport:{width,height:240}});
 
   test('a failed score does not intercept driving taps in the next round', async ({page}) => {
     const submissions=[];
@@ -268,6 +268,24 @@ test.describe('hosted short touch layout', () => {
     await game.locator('#go').click();
     await game.locator('.photo').first().click();
     await game.locator('#proceed').press('Enter');
+    const viewport=await page.locator('#game').boundingBox();
+    const groups=await game.locator('body').evaluate(()=>{
+      return ['hud','timing','map','info','pad'].map(id=>{
+        const {left,top,right,bottom}=document.getElementById(id).getBoundingClientRect();
+        return {id,left,top,right,bottom};
+      });
+    });
+    for (const [i,box] of groups.entries()) {
+      expect(box.left,box.id).toBeGreaterThanOrEqual(0);
+      expect(box.top,box.id).toBeGreaterThanOrEqual(0);
+      expect(box.right,box.id).toBeLessThanOrEqual(viewport.width);
+      expect(box.bottom,box.id).toBeLessThanOrEqual(viewport.height);
+      for (const other of groups.slice(0,i)) {
+        const overlapX=Math.min(box.right,other.right)-Math.max(box.left,other.left);
+        const overlapY=Math.min(box.bottom,other.bottom)-Math.max(box.top,other.top);
+        expect(Math.min(overlapX,overlapY),`${box.id} vs ${other.id} in ${viewport.height}px iframe`).toBeLessThanOrEqual(0);
+      }
+    }
     for (const name of ['Links','Rechts','Stopp','Rückwärts','Gas']) {
       const control=game.getByRole('button',{name,exact:true});
       expect.soft(await hostedHitTarget(page,control),name).toBe('game');

@@ -98,6 +98,6 @@ The unchanged Classic parity test matched all 14 simulation checkpoints and
 four renderer-only scene hashes after the HUD and tuning extraction. The
 separate headed Edge capture also produced byte-identical `launch`,
 `acceleration`, `turn` and `return` PNGs. Edge layout tests cover five requested
-viewports and a short hosted touch viewport with a failed score save. These
-are parity and layout checks, not a performance result. Task 3 and the
+viewports and hosted touch viewports at 560×240 and 667×240 with a failed score
+save. These are parity and layout checks, not a performance result. Task 3 and the
 representative office-laptop check remain pending.
