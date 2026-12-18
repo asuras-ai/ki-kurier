@@ -39,8 +39,10 @@ th:last-child,td:last-child{text-align:right;white-space:nowrap}
 .playing #save-status{margin:6px 0;padding:6px 9px;color:white;background:#061a32;border-radius:8px;font-size:13px}
 footer{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin-top:20px}
 a{color:var(--lime)}
-@media (pointer:coarse),(max-width:760px){
-  .playing header{top:min(118px,40dvh)}
-  .playing #account-controls{max-width:min(215px,calc(100vw - 16px))}
+@media (pointer:coarse),(max-width:760px),(max-height:400px){
+  .playing{--game-toolbar-height:48px}
+  .playing header{inset:0 0 auto;height:var(--game-toolbar-height);justify-content:flex-end;padding:0 8px;background:#061a32}
+  .playing #game-host{top:var(--game-toolbar-height)}
+  .playing #save-status,.playing #retry{display:none}
 }
 @media(max-width:600px){main{padding:12px}.card{padding:16px}header{flex-wrap:wrap}header strong{font-size:18px}th,td{padding:6px;font-size:14px}.row,nav{flex-wrap:wrap}}

@@ -99,7 +99,7 @@ test('mobile shell has no horizontal overflow', async ({page}) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('signed-in menu launches an edge-to-edge time trial without scrolling', async ({page}) => {
+test('signed-in menu launches a time trial without scrolling and fills the desktop viewport', async ({page}) => {
   let boardRequests=0;
   await backend(page, {'/rest/v1/rpc/get_leaderboard':route=>{
     boardRequests++;
@@ -114,12 +114,22 @@ test('signed-in menu launches an edge-to-edge time trial without scrolling', asy
   await expect(page.locator('#leaderboard')).toBeHidden();
   for (const {width,height} of [{width:1440,height:840},{width:390,height:620}]) {
     await page.setViewportSize({width,height});
-    await expect.poll(()=>page.locator('#game').boundingBox()).toEqual({x:0,y:0,width,height});
+    const box=await page.locator('#game').boundingBox();
+    expect(box).toMatchObject({x:0,width});
+    expect(box.y+box.height).toBe(height);
     expect(await page.evaluate(()=>
       document.documentElement.scrollWidth === innerWidth && document.documentElement.scrollHeight === innerHeight
     )).toBe(true);
-    await expect(page.getByRole('button',{name:'Hauptmenü'})).toBeInViewport();
-    await expect(page.getByRole('button',{name:'Abmelden'})).toBeInViewport();
+    const menu=page.getByRole('button',{name:'Hauptmenü'});
+    const logout=page.getByRole('button',{name:'Abmelden'});
+    await expect(menu).toBeInViewport();
+    await expect(logout).toBeInViewport();
+    if (width===1440) expect(box.y).toBe(0);
+    else {
+      for (const button of await Promise.all([menu.boundingBox(),logout.boundingBox()])) {
+        expect(box.y).toBeGreaterThanOrEqual(button.y+button.height);
+      }
+    }
   }
   const game=page.frameLocator('#game');
   await game.locator('#go').click();
@@ -131,6 +141,67 @@ test('signed-in menu launches an edge-to-edge time trial without scrolling', asy
   await expect(page.locator('#game')).toHaveCount(0);
   await expect(page.locator('#leaderboard')).toBeVisible();
   await expect.poll(()=>boardRequests).toBe(2);
+});
+
+async function driveHostedGame(game) {
+  await game.locator('#go').click();
+  await game.locator('.photo').first().click();
+  await game.locator('#proceed').click();
+}
+
+async function hostedHitTarget(page, target) {
+  await expect(target).toBeInViewport();
+  const {x,y,width,height}=await target.boundingBox();
+  return page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.id, {x:x+width/2,y:y+height/2});
+}
+
+test('hosted menu controls do not cover the gear at 320×568', async ({page}) => {
+  await backend(page);
+  await page.setViewportSize({width:320,height:568});
+  await page.goto('/'); await login(page);
+  await page.getByRole('button',{name:'Zeitfahren',exact:true}).click();
+  const game=page.frameLocator('#game');
+  await driveHostedGame(game);
+  expect(await hostedHitTarget(page,game.locator('#gear'))).toBe('game');
+  await page.getByRole('button',{name:'Hauptmenü'}).click();
+  await expect(page.locator('#leaderboard')).toBeVisible();
+});
+
+test.describe('hosted short touch layout', () => {
+  test.use({hasTouch:true,isMobile:true,viewport:{width:667,height:240}});
+
+  test('a failed score does not intercept driving taps in the next round', async ({page}) => {
+    const submissions=[];
+    await backend(page, {'/rest/v1/rpc/submit_score':route=>{
+      submissions.push(route.request().postDataJSON());
+      return route.fulfill(submissions.length===1
+        ? {status:503,json:{message:'Unavailable'}}
+        : {json:[{total_ms:13000,improved:true}]});
+    }});
+    await page.goto('/'); await login(page);
+    await page.getByRole('button',{name:'Zeitfahren',exact:true}).click();
+    const game=page.frameLocator('#game');
+    await game.locator('#go').waitFor({state:'visible'});
+    await game.locator('body').evaluate(()=>{
+      parent.postMessage({type:'ki-kurier:started',runId:'previous'},location.origin);
+      parent.postMessage({type:'ki-kurier:finished',runId:'previous',drivingMs:10000,collisions:1},location.origin);
+    });
+    await expect(page.locator('#save-status')).toContainText('konnte nicht gespeichert werden');
+    await expect(page.getByRole('button',{name:'Speichern erneut versuchen'})).toBeHidden();
+    await game.locator('#go').click();
+    await game.locator('.photo').first().click();
+    await game.locator('#proceed').press('Enter');
+    for (const name of ['Stopp','Rückwärts','Gas']) {
+      const control=game.getByRole('button',{name,exact:true});
+      expect.soft(await hostedHitTarget(page,control),name).toBe('game');
+      await control.tap();
+    }
+    await page.getByRole('button',{name:'Hauptmenü'}).tap();
+    await expect(page.locator('#save-status')).toBeVisible();
+    await page.getByRole('button',{name:'Speichern erneut versuchen'}).tap();
+    await expect(page.locator('#save-status')).toContainText('Bestzeit gespeichert');
+    expect(submissions).toEqual([{p_driving_ms:10000,p_collisions:1},{p_driving_ms:10000,p_collisions:1}]);
+  });
 });
 
 async function openHudGame(page) {
