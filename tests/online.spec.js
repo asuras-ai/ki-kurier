@@ -242,7 +242,7 @@ test('hosted menu controls do not cover the gear at 320×568', async ({page}) =>
   await expect(page.locator('#leaderboard')).toBeVisible();
 });
 
-for (const width of [667,560]) test.describe(`hosted short touch layout at ${width}×240`, () => {
+for (const width of [450,560,561,667]) test.describe(`hosted short touch layout at ${width}×240`, () => {
   test.use({hasTouch:true,isMobile:true,viewport:{width,height:240}});
 
   test('a failed score does not intercept driving taps in the next round', async ({page}) => {
@@ -257,14 +257,13 @@ for (const width of [667,560]) test.describe(`hosted short touch layout at ${wid
     await page.getByRole('button',{name:'Zeitfahren',exact:true}).click();
     const game=page.frameLocator('#game');
     await game.locator('#go').waitFor({state:'visible'});
+    const initialViewport=await page.locator('#game').boundingBox();
     await game.locator('body').evaluate(()=>{
       parent.postMessage({type:'ki-kurier:started',runId:'previous'},location.origin);
       parent.postMessage({type:'ki-kurier:finished',runId:'previous',drivingMs:10000,collisions:1},location.origin);
     });
     await expect(page.locator('#save-status')).toContainText('konnte nicht gespeichert werden');
-    await expect(page.locator('#save-status')).toBeInViewport();
     const retry=page.getByRole('button',{name:'Speichern erneut versuchen'});
-    await expect(retry).toBeInViewport();
     await game.locator('#go').click();
     await game.locator('.photo').first().click();
     await game.locator('#proceed').press('Enter');
@@ -286,6 +285,7 @@ for (const width of [667,560]) test.describe(`hosted short touch layout at ${wid
         expect(Math.min(overlapX,overlapY),`${box.id} vs ${other.id} in ${viewport.height}px iframe`).toBeLessThanOrEqual(0);
       }
     }
+    expect(viewport).toEqual(initialViewport);
     for (const name of ['Links','Rechts','Stopp','Rückwärts','Gas']) {
       const control=game.getByRole('button',{name,exact:true});
       expect.soft(await hostedHitTarget(page,control),name).toBe('game');
@@ -295,10 +295,13 @@ for (const width of [667,560]) test.describe(`hosted short touch layout at ${wid
       expect(await hostedHitTarget(page,game.locator(`#${id}`)),id).toBe('game');
     }
     await expect(page.getByRole('button',{name:'Abmelden'})).toBeInViewport();
+    await expect(page.locator('#save-status')).toBeHidden();
+    await expect(retry).toBeHidden();
+    await page.getByRole('button',{name:'Hauptmenü'}).tap();
+    await expect(page.locator('#save-status')).toBeInViewport();
+    await expect(page.locator('#save-status')).toContainText('Bestzeit konnte nicht gespeichert werden. Bitte erneut versuchen.');
     await retry.tap();
     await expect(page.locator('#save-status')).toContainText('Bestzeit gespeichert');
-    await page.getByRole('button',{name:'Hauptmenü'}).tap();
-    await expect(page.locator('#save-status')).toBeVisible();
     expect(submissions).toEqual([{p_driving_ms:10000,p_collisions:1},{p_driving_ms:10000,p_collisions:1}]);
   });
 });

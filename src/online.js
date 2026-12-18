@@ -278,7 +278,10 @@ addEventListener('message', event => {
   if (event.source === window && event.data === 'ki-kurier:menu' && activeGame.closing) {
     removeGame();
     $('menu').hidden = false;
-    $('time-trial').focus();
+    if (matchMedia('(max-height: 300px)').matches && $('save-status').textContent) {
+      window.scrollTo(0, 0);
+      ($('retry').hidden ? $('time-trial') : $('retry')).focus({preventScroll:true});
+    } else $('time-trial').focus();
     loadBoard().catch(error => status(error.message));
     return;
   }

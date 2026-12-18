@@ -97,8 +97,10 @@ The unchanged Classic parity test matched all 14 simulation checkpoints and
 four renderer-only scene hashes after the HUD and tuning extraction. The
 separate headed Edge capture also produced byte-identical `launch`,
 `acceleration`, `turn` and `return` PNGs. Edge layout tests cover five requested
-viewports and hosted touch viewports at 560×240 and 667×240 with a failed score
-save. These are parity and layout checks, not a performance result.
+viewports and hosted touch viewports at 450, 560, 561 and 667 pixels wide by
+240 pixels high with a failed score save. At short heights the toolbar does not
+resize the game; full save feedback and retry are available in the main menu.
+These are parity and layout checks, not a performance result.
 
 ## HUD text mutations — Task 3
 
